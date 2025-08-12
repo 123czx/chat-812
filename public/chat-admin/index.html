@@ -215,7 +215,7 @@
                         @click="selectSession(session.id)"
                     >
                         <div class="session-id" x-text="'会话 ' + session.id.slice(0, 8)"></div>
-                        <div class="session-time" x-text="formatTime(session.createdAt)"></div>
+                        <div class="session-time" x-text="formatTime(session.updatedAt)"></div>
                     </div>
                 </template>
                 
@@ -372,6 +372,9 @@
                         case 'message':
                             if (data.sessionId === this.activeSessionId) {
                                 this.addMessage(data.content, data.sender);
+                            } else {
+                                // 有新消息的会话需要重新排序到顶部
+                                this.requestSessions();
                             }
                             break;
                         case 'message_history':

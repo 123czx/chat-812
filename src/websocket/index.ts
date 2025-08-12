@@ -2,7 +2,7 @@ import { WebSocket } from 'ws'
 import { v4 as uuidv4 } from 'uuid'
 import { db } from '../db'
 import { sessions, messages } from '../db/schema'
-import { eq } from 'drizzle-orm'
+import { eq, desc } from 'drizzle-orm'
 
 interface Client {
   id: string
@@ -98,6 +98,11 @@ export class WebSocketManager {
       createdAt: new Date()
     })
 
+    // 更新会话的 updatedAt 时间
+    await db.update(sessions)
+      .set({ updatedAt: new Date() })
+      .where(eq(sessions.id, sessionId))
+
     const messageData = {
       type: 'message',
       content: message.content,
@@ -109,6 +114,9 @@ export class WebSocketManager {
     client.ws.send(JSON.stringify(messageData))
 
     this.broadcastToAdmins(messageData, sessionId)
+    
+    // 通知所有管理员更新会话列表（重新排序）
+    this.notifyAdmins()
   }
 
   private async handleAdminMessage(client: Client, message: any) {
@@ -121,6 +129,11 @@ export class WebSocketManager {
       senderType: 'admin',
       createdAt: new Date()
     })
+
+    // 更新会话的 updatedAt 时间
+    await db.update(sessions)
+      .set({ updatedAt: new Date() })
+      .where(eq(sessions.id, sessionId))
 
     const messageData = {
       type: 'message',
@@ -153,7 +166,7 @@ export class WebSocketManager {
   private async sendSessionList(client: Client) {
     const sessionList = await db.select().from(sessions)
       .where(eq(sessions.status, 'active'))
-      .orderBy(sessions.updatedAt)
+      .orderBy(desc(sessions.updatedAt))
 
     client.ws.send(JSON.stringify({
       type: 'sessions',

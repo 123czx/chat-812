@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { db } from '../db'
 import { sessions, messages } from '../db/schema'
-import { eq } from 'drizzle-orm'
+import { eq, desc } from 'drizzle-orm'
 
 const chat = new Hono()
 
@@ -9,7 +9,7 @@ chat.get('/sessions', async (c) => {
   try {
     const sessionList = await db.select().from(sessions)
       .where(eq(sessions.status, 'active'))
-      .orderBy(sessions.updatedAt)
+      .orderBy(desc(sessions.updatedAt))
 
     return c.json({ sessions: sessionList })
   } catch (error) {
