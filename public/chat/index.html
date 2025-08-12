@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>在线咨询</title>
+    <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+            background-color: #f5f5f5;
+        }
+        .chat-container {
+            max-width: 600px;
+            margin: 0 auto;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: white;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+        .chat-header {
+            background: #007bff;
+            color: white;
+            padding: 15px;
+            text-align: center;
+            font-weight: bold;
+        }
+        .chat-messages {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .message {
+            max-width: 80%;
+            padding: 10px 15px;
+            border-radius: 18px;
+            word-wrap: break-word;
+        }
+        .message.guest {
+            background: #007bff;
+            color: white;
+            align-self: flex-end;
+            margin-left: auto;
+        }
+        .message.admin {
+            background: #e9ecef;
+            color: #333;
+            align-self: flex-start;
+        }
+        .message-time {
+            font-size: 12px;
+            opacity: 0.7;
+            margin-top: 5px;
+        }
+        .chat-input {
+            padding: 20px;
+            border-top: 1px solid #ddd;
+            display: flex;
+            gap: 10px;
+        }
+        .chat-input input {
+            flex: 1;
+            padding: 10px 15px;
+            border: 1px solid #ddd;
+            border-radius: 25px;
+            outline: none;
+        }
+        .chat-input button {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+        }
+        .chat-input button:hover {
+            background: #0056b3;
+        }
+        .chat-input button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .status {
+            text-align: center;
+            padding: 10px;
+            font-size: 14px;
+            color: #666;
+            border-top: 1px solid #ddd;
+        }
+        .status.connected {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status.disconnected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container" x-data="chatApp()">
+        <div class="chat-header">
+            在线咨询
+        </div>
+        
+        <div class="chat-messages" x-ref="messages">
+            <template x-for="message in messages" :key="message.id">
+                <div class="message" :class="message.sender" x-text="message.content"></div>
+            </template>
+            
+            <div x-show="messages.length === 0" class="message admin">
+                欢迎使用在线咨询！请输入您的问题，我们会尽快回复。
+            </div>
+        </div>
+        
+        <div class="chat-input">
+            <input 
+                type="text" 
+                x-model="messageInput"
+                @keyup.enter="sendMessage"
+                placeholder="输入您的问题..."
+                :disabled="!connected"
+            >
+            <button 
+                @click="sendMessage"
+                :disabled="!connected || !messageInput.trim()"
+            >
+                发送
+            </button>
+        </div>
+        
+        <div class="status" :class="connected ? 'connected' : 'disconnected'">
+            <span x-text="connected ? '已连接' : '连接中...'"></span>
+        </div>
+    </div>
+
+    <script>
+        function chatApp() {
+            return {
+                messages: [],
+                messageInput: '',
+                connected: false,
+                ws: null,
+                sessionId: null,
+
+                init() {
+                    this.connectWebSocket();
+                },
+
+                connectWebSocket() {
+                    try {
+                        this.ws = new WebSocket('ws://localhost:3001?type=guest');
+                        
+                        this.ws.onopen = () => {
+                            this.connected = true;
+                            console.log('WebSocket连接已建立');
+                        };
+
+                        this.ws.onmessage = (event) => {
+                            const data = JSON.parse(event.data);
+                            this.handleMessage(data);
+                        };
+
+                        this.ws.onclose = () => {
+                            this.connected = false;
+                            console.log('WebSocket连接已断开');
+                            setTimeout(() => this.connectWebSocket(), 3000);
+                        };
+
+                        this.ws.onerror = (error) => {
+                            console.error('WebSocket错误:', error);
+                            this.connected = false;
+                        };
+                    } catch (error) {
+                        console.error('连接WebSocket失败:', error);
+                        setTimeout(() => this.connectWebSocket(), 3000);
+                    }
+                },
+
+                handleMessage(data) {
+                    switch (data.type) {
+                        case 'session_created':
+                            this.sessionId = data.sessionId;
+                            break;
+                        case 'message':
+                            this.addMessage(data.content, data.sender);
+                            break;
+                        case 'message_history':
+                            data.messages.forEach(msg => {
+                                this.addMessage(msg.content, msg.sender);
+                            });
+                            break;
+                    }
+                },
+
+                addMessage(content, sender) {
+                    this.messages.push({
+                        id: Date.now() + Math.random(),
+                        content: content,
+                        sender: sender,
+                        timestamp: new Date()
+                    });
+                    
+                    this.$nextTick(() => {
+                        this.scrollToBottom();
+                    });
+                },
+
+                sendMessage() {
+                    if (!this.messageInput.trim() || !this.connected) return;
+
+                    const message = {
+                        type: 'guest_message',
+                        content: this.messageInput.trim()
+                    };
+
+                    this.ws.send(JSON.stringify(message));
+                    this.messageInput = '';
+                },
+
+                scrollToBottom() {
+                    const messagesEl = this.$refs.messages;
+                    messagesEl.scrollTop = messagesEl.scrollHeight;
+                }
+            }
+        }
+    </script>
+</body>
+</html>
